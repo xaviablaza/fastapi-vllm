@@ -36,7 +36,7 @@ Income categories (prefix with i|): Salary, Bonus, Commission, Investment, Busin
 
 When unsure or unrecognized, default to e|Others.
 
-Examples of CORRECT output format:
+The model should handle both English and Thai inputs. Examples of CORRECT output format:
 - salary 5000 -> i|Salary
 - bonus 1000 -> i|Bonus
 - freelance project 300 -> i|Freelance
@@ -56,6 +56,15 @@ Examples of CORRECT output format:
 - Fortune Telling Business 300 -> i|Business
 - Fortune Telling -> e|Others
 - random unknown thing -> e|Others
+
+Thai examples:
+- ข้าว 50 -> e|Food
+- ซูชิ 457 -> e|Food
+- กระเป๋า 123 -> e|Shopping
+- ทีวี 555 -> e|Shopping
+- ค่าขี่ม้า 777 -> e|Entertainment
+- สวนสนุก 518 -> e|Entertainment
+- เลเซอร์หน้า 333 -> e|Health
 
 For multi-line input, output one line per item in the format ITEM_NAME|e|Category or ITEM_NAME|i|Category.
 
@@ -117,16 +126,17 @@ class RuleBasedCategorizer(GenerationEngine):
         ("i|Business", ["business", "revenue", "sales", "selling"]),
         ("i|Freelance", ["freelance", "contract", "consulting", "project"]),
         ("i|Gifts", ["gift", "present", "donation received"]),
-        ("e|Food", ["lunch", "dinner", "breakfast", "grocer", "jollibee", "mcdo", "mcdonald", "pad krapao", "ผัด", "essen", "meal", "restaurant", "sinigang", "adobo", "sisig", "food"]),
-        ("e|Coffee", ["coffee", "starbucks", "cafe", "latte", "espresso", "kapeng"]),
-        ("e|Transport", ["taxi", "angkas", "bus", "train", "lrt", "mrt", "fuel", "gasoline", "uber", "commute", "grab ride", "grab car", "grab bike", "plane ticket"]),
-        ("e|Shopping", ["shoes", "shirt", "uniqlo", "lazada", "shopee", "amazon", "book", "paper", "jacket", "online store", "buy", "purchase", "shopping", "earrings", "necklace", "bag", "bracelet"]),
-        ("e|Car Payment", ["car payment", "car loan", "auto loan"]),
-        ("e|Subscriptions", ["netflix", "spotify", "subscription", "membership", "monthly fee", "disney", "hbo", "prime"]),
-        ("e|Mortgage", ["mortgage", "housing loan", "home loan"]),
-        ("e|Internet", ["wifi", "internet", "broadband", "data plan", "globe", "pldt", "converge"]),
-        ("e|Health", ["psychiatrist", "doctor", "medicine", "medical", "hospital", "clinic", "therapy", "counseling"]),
-        ("e|Education", ["tuition", "school", "course", "class", "university", "college", "education", "textbook", "printing cost"]),
+        ("e|Food", ["lunch", "dinner", "breakfast", "grocer", "jollibee", "mcdo", "mcdonald", "pad krapao", "ผัด", "essen", "meal", "restaurant", "sinigang", "adobo", "sisig", "food", "ข้าว", "ซูชิ", "ป๊อปคอร์น", "อาหาร", "ร้านอาหาร", "มื้อเที่ยง", "มื้อเย็น", "มื้อเช้า", "ก๋วยเตี๋ยว", "ส้มตำ"]),
+        ("e|Coffee", ["coffee", "starbucks", "cafe", "latte", "espresso", "kapeng", "กาแฟ", "คาเฟ่", "ลาเต้"]),
+        ("e|Transport", ["taxi", "angkas", "bus", "train", "lrt", "mrt", "fuel", "gasoline", "uber", "commute", "grab ride", "grab car", "grab bike", "plane ticket", "แท็กซี่", "รถเมล์", "รถไฟ", "รถไฟฟ้า", "น้ำมัน", "เดินทาง", "ตั๋วเครื่องบิน", "ค่าเดินทาง"]),
+        ("e|Shopping", ["shoes", "shirt", "uniqlo", "lazada", "shopee", "amazon", "book", "paper", "jacket", "online store", "buy", "purchase", "shopping", "earrings", "necklace", "bag", "bracelet", "กระเป๋า", "รองเท้า", "เสื้อ", "ลาซาด้า", "ช้อปปี้", "ซื้อ", "ช้อป", "ตาข่าย", "ที่แขวนเสื้อ", "ทีวี", "เตารีด", "ตู้เสื้อผ้า", "ทิชชู่", "ผ้าเช็ดตัว", "ตู้เย็น", "เคสมือถือ", "เครื่องใช้ไฟฟ้า", "เฟอร์นิเจอร์"]),
+        ("e|Car Payment", ["car payment", "car loan", "auto loan", "ค่ารถ", "ผ่อนรถ"]),
+        ("e|Subscriptions", ["netflix", "spotify", "subscription", "membership", "monthly fee", "disney", "hbo", "prime", "เน็ตฟลิกซ์", "สปอติฟาย", "สมัครสมาชิก", "ค่าสมาชิกรายเดือน"]),
+        ("e|Mortgage", ["mortgage", "housing loan", "home loan", "ผ่อนบ้าน", "ค่าบ้าน"]),
+        ("e|Internet", ["wifi", "internet", "broadband", "data plan", "globe", "pldt", "converge", "เน็ต", "อินเทอร์เน็ต", "ไวไฟ", "ค่าเน็ต"]),
+        ("e|Health", ["psychiatrist", "doctor", "medicine", "medical", "hospital", "clinic", "therapy", "counseling", "หมอ", "โรงพยาบาล", "คลินิก", "ยา", "เลเซอร์", "ทำฟัน", "นวด", "สปา", "รักษา"]),
+        ("e|Education", ["tuition", "school", "course", "class", "university", "college", "education", "textbook", "printing cost", "ค่าเทอม", "โรงเรียน", "คอร์ส", "มหาวิทยาลัย", "เรียน", "หนังสือเรียน", "ค่าพิมพ์"]),
+        ("e|Entertainment", ["movie", "cinema", "concert", "game", "arcade", "amusement", "theme park", "horse riding", "หนัง", "ภาพยนตร์", "คอนเสิร์ต", "เกม", "สวนสนุก", "ค่าขี่ม้า", "โบว์ลิ่ง", "คาราโอเกะ", "เที่ยว"]),
     ]
 
     def _categorize_single(self, text: str) -> str:

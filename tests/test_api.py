@@ -43,23 +43,23 @@ def test_non_streaming_completion():
 
 def test_multi_line_items():
     client = TestClient(app)
-    raw_input = """Shoes 100
-Earrings 200
-Necklace 400
-Bag 200
-Bracelet 588
-Paper 3
-Printing Cost 35
-Psychiatrist 15,000
-Spotify 35
-Plane Ticket 5000
-Book 350
-Tuition 35000
-Data Plan 222
-Fortune Telling 120
-Fortune Telling Business 300
-Grab bike 100
-Grab food 100"""
+    raw_input = """กระเป๋า 123
+รองเท้าผ้าใบ 333
+ตาข่าย 678
+ที่แขวนเสื้อ 392
+ทีวี 555
+เตารีด 292
+ตู้เสื้อผ้า 280
+ค่าขี่ม้า 777
+สวนสนุก 518
+ทิชชู่ 98
+ซูชิ 457
+ผ้าเช็ดตัว 782
+ตู้เย็น 672
+เคสมือถือ 728
+ป๊อปคอร์น 627
+ข้าว 252
+เลเซอร์หน้า 333"""
 
     res = client.post("/v1/chat/completions", json={
         "model": "meta-llama/llama-3.2-3b-instruct",
