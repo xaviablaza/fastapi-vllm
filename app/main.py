@@ -29,21 +29,29 @@ async def models() -> dict[str, object]:
     return {"object": "list", "data": [ModelCard(id=MODEL_ID).model_dump()]}
 
 
-def chunk_payload(completion_id: str, model: str, content: str | None, finish_reason: str | None = None) -> dict[str, object]:
+def chunk_payload(completion_id: str, model: str, content: str | None, finish_reason: str | None = None, usage: dict | None = None) -> dict[str, object]:
     delta = {"content": content} if content is not None else {}
-    return {
+    payload: dict[str, object] = {
         "id": completion_id,
         "object": "chat.completion.chunk",
         "created": int(time.time()),
         "model": model,
         "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
     }
+    if usage is not None:
+        payload["usage"] = usage
+    return payload
 
 
 async def sse_stream(req: ChatCompletionRequest, completion_id: str) -> AsyncIterator[str]:
-    async for token in ENGINE.stream(req.messages, temperature=req.temperature, max_tokens=req.max_tokens):
-        yield f"data: {json.dumps(chunk_payload(completion_id, req.model, token))}\n\n"
-    yield f"data: {json.dumps(chunk_payload(completion_id, req.model, None, finish_reason='stop'))}\n\n"
+    usage: dict | None = None
+    async for item in ENGINE.stream(req.messages, temperature=req.temperature, max_tokens=req.max_tokens):
+        if isinstance(item, dict) and "usage" in item:
+            usage = item["usage"]
+            continue
+        yield f"data: {json.dumps(chunk_payload(completion_id, req.model, item))}\n\n"
+    # Final chunk with finish_reason and optional usage
+    yield f"data: {json.dumps(chunk_payload(completion_id, req.model, None, finish_reason='stop', usage=usage))}\n\n"
     yield "data: [DONE]\n\n"
 
 
@@ -54,7 +62,7 @@ async def chat_completions(req: ChatCompletionRequest):
     if req.stream:
         return StreamingResponse(sse_stream(req, completion_id), media_type="text/event-stream")
 
-    content = await ENGINE.generate(req.messages, temperature=req.temperature, max_tokens=req.max_tokens)
+    result = await ENGINE.generate(req.messages, temperature=req.temperature, max_tokens=req.max_tokens)
     return JSONResponse({
         "id": completion_id,
         "object": "chat.completion",
@@ -62,8 +70,12 @@ async def chat_completions(req: ChatCompletionRequest):
         "model": req.model,
         "choices": [{
             "index": 0,
-            "message": {"role": "assistant", "content": content},
+            "message": {"role": "assistant", "content": result.text},
             "finish_reason": "stop",
         }],
-        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+        "usage": {
+            "prompt_tokens": result.prompt_tokens,
+            "completion_tokens": result.completion_tokens,
+            "total_tokens": result.total_tokens,
+        },
     })

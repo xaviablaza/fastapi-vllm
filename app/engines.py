@@ -11,6 +11,22 @@ from typing import AsyncIterator
 from .schemas import ChatMessage
 
 
+def count_tokens(text: str) -> int:
+    """Rough token estimate: ~4 chars per token for English/Latin text."""
+    return max(1, (len(text) + 3) // 4)
+
+
+class GenerationResult:
+    def __init__(self, text: str, prompt_tokens: int, completion_tokens: int) -> None:
+        self.text = text
+        self.prompt_tokens = prompt_tokens
+        self.completion_tokens = completion_tokens
+
+    @property
+    def total_tokens(self) -> int:
+        return self.prompt_tokens + self.completion_tokens
+
+
 CATEGORY_SYSTEM_PROMPT = """You categorize financial entries into expense or income categories.
 
 STRICT OUTPUT RULE: Reply with ONLY the category tag. No quotes, no arrows, no explanations, no extra text.
@@ -54,15 +70,31 @@ CATEGORIES = [
 
 class GenerationEngine(ABC):
     @abstractmethod
-    async def generate(self, messages: list[ChatMessage], temperature: float, max_tokens: int) -> str:
+    async def generate(self, messages: list[ChatMessage], temperature: float, max_tokens: int) -> GenerationResult:
         raise NotImplementedError
 
-    async def stream(self, messages: list[ChatMessage], temperature: float, max_tokens: int) -> AsyncIterator[str]:
-        text = await self.generate(messages, temperature=temperature, max_tokens=max_tokens)
-        # A category is usually one token, but stream chars to exercise client streaming.
-        for ch in text:
+    async def stream(self, messages: list[ChatMessage], temperature: float, max_tokens: int) -> AsyncIterator[str | dict]:
+        result = await self.generate(messages, temperature=temperature, max_tokens=max_tokens)
+        for ch in result.text:
             yield ch
             await asyncio.sleep(0)
+        yield {"usage": {
+            "prompt_tokens": result.prompt_tokens,
+            "completion_tokens": result.completion_tokens,
+            "total_tokens": result.total_tokens,
+        }}
+
+
+def render_prompt(messages: list[ChatMessage]) -> str:
+    parts: list[str] = []
+    for m in messages:
+        if m.role == "system":
+            parts.append(f"System: {m.text()}")
+        elif m.role == "user":
+            parts.append(f"User: {m.text()}")
+        elif m.role == "assistant":
+            parts.append(f"Assistant: {m.text()}")
+    return "\n".join(parts)
 
 
 def latest_user_text(messages: list[ChatMessage]) -> str:
@@ -93,7 +125,7 @@ class RuleBasedCategorizer(GenerationEngine):
         ("e|Internet", ["wifi", "internet", "broadband", "data plan", "globe", "pldt", "converge"]),
     ]
 
-    async def generate(self, messages: list[ChatMessage], temperature: float, max_tokens: int) -> str:
+    async def generate(self, messages: list[ChatMessage], temperature: float, max_tokens: int) -> GenerationResult:
         text = latest_user_text(messages).lower()
         # If user sent a full prompt, classify the text after the final marker.
         for marker in ["now classify this entry:", "classify:", "entry:", "expense:"]:
@@ -104,8 +136,17 @@ class RuleBasedCategorizer(GenerationEngine):
 
         for category, needles in self.patterns:
             if any(n in text for n in needles):
-                return category
-        return "e|Others"
+                result = category
+                break
+        else:
+            result = "e|Others"
+
+        prompt = render_prompt(messages)
+        return GenerationResult(
+            text=result,
+            prompt_tokens=count_tokens(prompt),
+            completion_tokens=count_tokens(result),
+        )
 
 
 class VLLMEngine(GenerationEngine):
@@ -140,13 +181,24 @@ class VLLMEngine(GenerationEngine):
         rendered.append("ASSISTANT:")
         return "\n".join(rendered)
 
-    async def generate(self, messages: list[ChatMessage], temperature: float, max_tokens: int) -> str:
-        out = ""
-        async for chunk in self.stream(messages, temperature=temperature, max_tokens=max_tokens):
-            out += chunk
-        return out.strip()
+    async def generate(self, messages: list[ChatMessage], temperature: float, max_tokens: int) -> GenerationResult:
+        prompt = await self._render_prompt(messages)
+        sampling = self.SamplingParams(
+            temperature=temperature,
+            max_tokens=max_tokens,
+            stop=["\n", "<|eot_id|>", "<|end_of_text|>"],
+        )
+        request_id = str(uuid.uuid4())
+        outputs = []
+        async for output in self.engine.generate(prompt, sampling, request_id=request_id):
+            outputs.append(output)
+        final = outputs[-1]
+        text = final.outputs[0].text.strip()
+        prompt_tokens = len(final.prompt_token_ids)
+        completion_tokens = len(final.outputs[0].token_ids)
+        return GenerationResult(text=text, prompt_tokens=prompt_tokens, completion_tokens=completion_tokens)
 
-    async def stream(self, messages: list[ChatMessage], temperature: float, max_tokens: int) -> AsyncIterator[str]:
+    async def stream(self, messages: list[ChatMessage], temperature: float, max_tokens: int) -> AsyncIterator[str | dict]:
         prompt = await self._render_prompt(messages)
         sampling = self.SamplingParams(
             temperature=temperature,
@@ -155,12 +207,22 @@ class VLLMEngine(GenerationEngine):
         )
         previous = ""
         request_id = str(uuid.uuid4())
+        final_output = None
         async for output in self.engine.generate(prompt, sampling, request_id=request_id):
             text = output.outputs[0].text
             delta = text[len(previous):]
             previous = text
+            final_output = output
             if delta:
                 yield delta
+        if final_output is not None:
+            prompt_tokens = len(final_output.prompt_token_ids)
+            completion_tokens = len(final_output.outputs[0].token_ids)
+            yield {"usage": {
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": prompt_tokens + completion_tokens,
+            }}
 
 
 def build_engine() -> GenerationEngine:
