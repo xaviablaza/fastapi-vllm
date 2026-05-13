@@ -57,6 +57,8 @@ Examples of CORRECT output format:
 - Fortune Telling -> e|Others
 - random unknown thing -> e|Others
 
+For multi-line input, output one line per item in the format ITEM_NAME|e|Category or ITEM_NAME|i|Category.
+
 Now classify this entry: {expense}
 Tag:"""
 
@@ -117,35 +119,61 @@ class RuleBasedCategorizer(GenerationEngine):
         ("i|Gifts", ["gift", "present", "donation received"]),
         ("e|Food", ["lunch", "dinner", "breakfast", "grocer", "jollibee", "mcdo", "mcdonald", "pad krapao", "ผัด", "essen", "meal", "restaurant", "sinigang", "adobo", "sisig", "food"]),
         ("e|Coffee", ["coffee", "starbucks", "cafe", "latte", "espresso", "kapeng"]),
-        ("e|Transport", ["taxi", "angkas", "bus", "train", "lrt", "mrt", "fuel", "gasoline", "uber", "commute", "grab ride", "grab car"]),
-        ("e|Shopping", ["shoes", "shirt", "uniqlo", "lazada", "shopee", "amazon", "book", "paper", "jacket", "online store", "buy", "purchase", "shopping"]),
+        ("e|Transport", ["taxi", "angkas", "bus", "train", "lrt", "mrt", "fuel", "gasoline", "uber", "commute", "grab ride", "grab car", "grab bike", "plane ticket"]),
+        ("e|Shopping", ["shoes", "shirt", "uniqlo", "lazada", "shopee", "amazon", "book", "paper", "jacket", "online store", "buy", "purchase", "shopping", "earrings", "necklace", "bag", "bracelet"]),
         ("e|Car Payment", ["car payment", "car loan", "auto loan"]),
         ("e|Subscriptions", ["netflix", "spotify", "subscription", "membership", "monthly fee", "disney", "hbo", "prime"]),
         ("e|Mortgage", ["mortgage", "housing loan", "home loan"]),
         ("e|Internet", ["wifi", "internet", "broadband", "data plan", "globe", "pldt", "converge"]),
+        ("e|Health", ["psychiatrist", "doctor", "medicine", "medical", "hospital", "clinic", "therapy", "counseling"]),
+        ("e|Education", ["tuition", "school", "course", "class", "university", "college", "education", "textbook", "printing cost"]),
     ]
 
+    def _categorize_single(self, text: str) -> str:
+        text_lower = text.lower()
+        for category, needles in self.patterns:
+            if any(n in text_lower for n in needles):
+                return category
+        return "e|Others"
+
     async def generate(self, messages: list[ChatMessage], temperature: float, max_tokens: int) -> GenerationResult:
-        text = latest_user_text(messages).lower()
+        text = latest_user_text(messages).strip()
         # If user sent a full prompt, classify the text after the final marker.
         for marker in ["now classify this entry:", "classify:", "entry:", "expense:"]:
-            if marker in text:
+            if marker in text.lower():
                 text = text.split(marker)[-1].strip()
-        text = re.sub(r"tag:\s*$", "", text).strip()
-        text = re.sub(r"category:\s*$", "", text).strip()
+        text = re.sub(r"tag:\s*$", "", text, flags=re.IGNORECASE).strip()
+        text = re.sub(r"category:\s*$", "", text, flags=re.IGNORECASE).strip()
 
-        for category, needles in self.patterns:
-            if any(n in text for n in needles):
-                result = category
-                break
-        else:
-            result = "e|Others"
-
+        lines = [line.strip() for line in text.split("\n") if line.strip()]
+        
+        if len(lines) <= 1:
+            # Single item - return simple tag
+            result = self._categorize_single(text)
+            prompt = render_prompt(messages)
+            return GenerationResult(
+                text=result,
+                prompt_tokens=count_tokens(prompt),
+                completion_tokens=count_tokens(result),
+            )
+        
+        # Multi-line: categorize each line
+        results = []
+        for line in lines:
+            item_name = line
+            # Remove price/amount for matching if present
+            match_text = re.sub(r'[\d,]+(?:\.\d+)?\s*$', '', line).strip()
+            if not match_text:
+                match_text = line
+            category = self._categorize_single(match_text)
+            results.append(f"{item_name}|{category}")
+        
+        result_text = "\n".join(results)
         prompt = render_prompt(messages)
         return GenerationResult(
-            text=result,
+            text=result_text,
             prompt_tokens=count_tokens(prompt),
-            completion_tokens=count_tokens(result),
+            completion_tokens=count_tokens(result_text),
         )
 
 

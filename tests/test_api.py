@@ -79,7 +79,7 @@ Grab food 100"""
 
     print(f"\n--- multi-line smoke test result ---")
     print(f"input={raw_input}")
-    print(f"category={content}")
+    print(f"output={content}")
     print(f"prompt_tokens={prompt_tokens}")
     print(f"completion_tokens={completion_tokens}")
     print(f"total_tokens={data['usage']['total_tokens']}")
