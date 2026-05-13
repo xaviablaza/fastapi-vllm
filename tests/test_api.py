@@ -1,6 +1,10 @@
 from fastapi.testclient import TestClient
 from app.main import app
 
+# OpenRouter pricing for meta-llama/llama-3.2-3b-instruct
+INPUT_PRICE_PER_1M = 0.051
+OUTPUT_PRICE_PER_1M = 0.34
+
 
 def test_health():
     client = TestClient(app)
@@ -19,5 +23,18 @@ def test_non_streaming_completion():
     assert res.status_code == 200
     data = res.json()
     assert data["choices"][0]["message"]["content"] == "e|Others"
-    assert data["usage"]["prompt_tokens"] > 0
-    assert data["usage"]["completion_tokens"] > 0
+
+    prompt_tokens = data["usage"]["prompt_tokens"]
+    completion_tokens = data["usage"]["completion_tokens"]
+    assert prompt_tokens > 0
+    assert completion_tokens > 0
+
+    cost_usd = (prompt_tokens * INPUT_PRICE_PER_1M + completion_tokens * OUTPUT_PRICE_PER_1M) / 1_000_000
+
+    print(f"\n--- smoke test result ---")
+    print(f"category={data['choices'][0]['message']['content']}")
+    print(f"prompt_tokens={prompt_tokens}")
+    print(f"completion_tokens={completion_tokens}")
+    print(f"total_tokens={data['usage']['total_tokens']}")
+    print(f"cost_usd={cost_usd:.8f}")
+    print(f"pricing=input ${INPUT_PRICE_PER_1M}/1M, output ${OUTPUT_PRICE_PER_1M}/1M")
