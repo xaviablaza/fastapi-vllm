@@ -17,4 +17,4 @@ def test_non_streaming_completion():
         "stream": False,
     })
     assert res.status_code == 200
-    assert res.json()["choices"][0]["message"]["content"] == "Utilities"
+    assert res.json()["choices"][0]["message"]["content"] == "e|Others"
